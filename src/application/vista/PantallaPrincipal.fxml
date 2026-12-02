@@ -10,7 +10,7 @@
 
 <HBox xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1" fx:controller="application.controller.CVista">
    <children>
-      <VBox minWidth="272.0" prefWidth="272.0" maxWidth="272.0" styleClass="sidebar">
+      <VBox minWidth="246.0" prefWidth="246.0" maxWidth="246.0" styleClass="sidebar">
          <children>
             <HBox alignment="CENTER_LEFT" spacing="12.0" styleClass="sidebar-header">
                <padding><Insets left="20.0" right="16.0" /></padding>

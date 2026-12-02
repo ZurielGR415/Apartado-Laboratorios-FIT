@@ -26,10 +26,10 @@
          <children>
             <HBox alignment="CENTER_LEFT" spacing="12.0">
                <children>
-                  <TextField fx:id="txtBuscar" minWidth="280.0" promptText="🔍  Buscar por materia, laboratorio, grupo, docente o folio" styleClass="campo-texto" />
-                  <ComboBox fx:id="cmbEstado" prefWidth="160.0" styleClass="combo-caja" />
+                  <TextField fx:id="txtBuscar" minWidth="340.0" prefWidth="420.0" promptText="🔍  Buscar por materia, laboratorio, grupo, docente o folio" styleClass="campo-texto" HBox.hgrow="ALWAYS" maxWidth="480.0" />
+                  <ComboBox fx:id="cmbEstado" minWidth="150.0" prefWidth="160.0" styleClass="combo-caja" />
                   <Region HBox.hgrow="ALWAYS" />
-                  <Button fx:id="btnCancelar" onAction="#cancelarApartado" styleClass="btn-peligro" text="✖  Cancelar apartado" />
+                  <Button fx:id="btnCancelar" minWidth="-Infinity" onAction="#cancelarApartado" styleClass="btn-peligro" text="✖  Cancelar apartado" />
                </children>
             </HBox>
             <TableView fx:id="tabla" styleClass="tabla" VBox.vgrow="ALWAYS">
@@ -48,8 +48,8 @@
             <HBox alignment="CENTER_LEFT" spacing="12.0">
                <children>
                   <TextField fx:id="txtAnotacion" promptText="📝  Anotación sobre el apartado seleccionado" styleClass="campo-texto" HBox.hgrow="ALWAYS" />
-                  <Button fx:id="btnAnotar" onAction="#guardarAnotacion" styleClass="btn-secundario" text="📝  Guardar anotación" />
-                  <Button fx:id="btnNoLlego" onAction="#maestroNoLlego" styleClass="btn-aviso" text="🚫  El maestro no llegó" />
+                  <Button fx:id="btnAnotar" minWidth="-Infinity" onAction="#guardarAnotacion" styleClass="btn-secundario" text="📝  Guardar anotación" />
+                  <Button fx:id="btnNoLlego" minWidth="-Infinity" onAction="#maestroNoLlego" styleClass="btn-aviso" text="🚫  El maestro no llegó" />
                </children>
             </HBox>
             <Label fx:id="lblMensaje" managed="false" maxWidth="Infinity" visible="false" wrapText="true" />

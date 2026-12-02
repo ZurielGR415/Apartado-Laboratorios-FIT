@@ -39,7 +39,7 @@
             </TableView>
             <HBox alignment="CENTER_LEFT" spacing="12.0">
                <children>
-                  <Button fx:id="btnEliminar" onAction="#eliminarMaestro" styleClass="btn-peligro" text="🗑  Eliminar maestro" />
+                  <Button fx:id="btnEliminar" minWidth="-Infinity" onAction="#eliminarMaestro" styleClass="btn-peligro" text="🗑  Eliminar maestro" />
                   <Label styleClass="ayuda-teclado" text="Selecciona un maestro de la tabla para editarlo o eliminarlo." wrapText="true" HBox.hgrow="ALWAYS" />
                </children>
             </HBox>
@@ -55,7 +55,7 @@
                      <padding><Insets bottom="20.0" left="22.0" right="22.0" top="18.0" /></padding>
                      <children>
                         <Label fx:id="lblTituloForm" styleClass="titulo-tarjeta" text="Agregar maestro" />
-                        <Label fx:id="lblSubtituloForm" styleClass="subtitulo" text="Registra un maestro nuevo para poder elegirlo al apartar un laboratorio." wrapText="true" />
+                        <Label styleClass="subtitulo" text="Registra un maestro nuevo para poder elegirlo al apartar un laboratorio." wrapText="true" />
                         <VBox spacing="6.0">
                            <children>
                               <Label styleClass="etiqueta-campo" text="Nombre (con grado)" />
@@ -76,8 +76,8 @@
                         </VBox>
                         <HBox spacing="10.0">
                            <children>
-                              <Button fx:id="btnGuardar" maxWidth="Infinity" onAction="#guardarMaestro" styleClass="btn-primario" text="Agregar maestro" HBox.hgrow="ALWAYS" />
-                              <Button onAction="#limpiar" styleClass="btn-secundario" text="Limpiar" />
+                              <Button fx:id="btnGuardar" maxWidth="Infinity" minWidth="-Infinity" onAction="#guardarMaestro" styleClass="btn-primario" text="Agregar maestro" HBox.hgrow="ALWAYS" />
+                              <Button minWidth="-Infinity" onAction="#limpiar" styleClass="btn-secundario" text="Limpiar" />
                            </children>
                         </HBox>
                         <Label fx:id="lblMensaje" managed="false" maxWidth="Infinity" visible="false" wrapText="true" />

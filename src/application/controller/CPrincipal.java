@@ -2,11 +2,15 @@ package application.controller;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.TemporalAdjusters;
 import java.util.*;
 
 import application.CIndicadores;
+import application.Librerias.GeneradorPdfSemanal;
 import application.Librerias.ListCrud;
 import application.Librerias.Util;
 import application.modelo.Apartado;
@@ -24,11 +28,15 @@ import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
+import javafx.scene.Scene;
 import javafx.scene.chart.BarChart;
 import javafx.scene.chart.CategoryAxis;
+import javafx.scene.chart.NumberAxis;
 import javafx.scene.chart.XYChart;
 import javafx.scene.control.*;
 import javafx.scene.control.cell.PropertyValueFactory;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -87,15 +95,12 @@ public class CPrincipal {
 
     private void cargar(String fxml, String titulo, Button activo) {
         try {
+            sincronizarEstados();
             Node nodo = FXMLLoader.load(getClass().getResource("/application/vista/" + fxml));
             this.vista.getPanelContenido().getChildren().setAll(nodo);
             this.vista.getLblTituloBarra().setText(titulo);
 
-            Button[] botones = {
-                this.vista.getBtnInicio(), this.vista.getBtnApartar(), this.vista.getBtnApartados(),
-                this.vista.getBtnDisponibilidad(), this.vista.getBtnLaboratorios(), this.vista.getBtnMaestros(),
-                this.vista.getBtnReportes(), this.vista.getBtnAyuda()
-            };
+            Button[] botones = botonesMenu();
             for (Button b : botones) {
                 if (b != null) {
                     b.getStyleClass().remove("nav-btn-activo");
@@ -108,6 +113,146 @@ public class CPrincipal {
             }
         } catch (IOException e) {
             e.printStackTrace();
+        }
+    }
+
+    private Button[] botonesMenu() {
+        return new Button[]{
+            this.vista.getBtnInicio(), this.vista.getBtnApartar(), this.vista.getBtnApartados(),
+            this.vista.getBtnDisponibilidad(), this.vista.getBtnLaboratorios(), this.vista.getBtnMaestros(),
+            this.vista.getBtnReportes(), this.vista.getBtnAyuda()
+        };
+    }
+
+    private Button[] todosBotonesSidebar() {
+        return new Button[]{
+            this.vista.getBtnInicio(), this.vista.getBtnApartar(), this.vista.getBtnApartados(),
+            this.vista.getBtnDisponibilidad(), this.vista.getBtnLaboratorios(), this.vista.getBtnMaestros(),
+            this.vista.getBtnReportes(), this.vista.getBtnAyuda(), this.vista.getBtnEdificio()
+        };
+    }
+
+    public void instalarAtajos(Scene scene) {
+        if (scene == null) return;
+        scene.addEventFilter(KeyEvent.KEY_PRESSED, e -> {
+            Node focus = scene.getFocusOwner();
+            boolean enTexto = focus instanceof TextInputControl;
+            Button[] sidebar = todosBotonesSidebar();
+            int idxSidebar = -1;
+            for (int i = 0; i < sidebar.length; i++) {
+                if (sidebar[i] == focus) {
+                    idxSidebar = i;
+                    break;
+                }
+            }
+
+            if (e.getCode() == KeyCode.ESCAPE) {
+                for (Button b : sidebar) {
+                    if (b != null && b.getStyleClass().contains("nav-btn-activo")) {
+                        b.requestFocus();
+                        e.consume();
+                        return;
+                    }
+                }
+                if (sidebar[0] != null) sidebar[0].requestFocus();
+                e.consume();
+                return;
+            }
+
+            if (idxSidebar >= 0) {
+                if (e.getCode() == KeyCode.DOWN) {
+                    Button sig = sidebar[(idxSidebar + 1) % sidebar.length];
+                    if (sig != null) sig.requestFocus();
+                    e.consume();
+                    return;
+                } else if (e.getCode() == KeyCode.UP) {
+                    Button ant = sidebar[(idxSidebar - 1 + sidebar.length) % sidebar.length];
+                    if (ant != null) ant.requestFocus();
+                    e.consume();
+                    return;
+                } else if (e.getCode() == KeyCode.RIGHT) {
+                    if (!this.vista.getPanelContenido().getChildren().isEmpty()) {
+                        this.vista.getPanelContenido().getChildren().get(0).requestFocus();
+                    }
+                    e.consume();
+                    return;
+                } else if (e.getCode() == KeyCode.ENTER) {
+                    if (sidebar[idxSidebar] != null) sidebar[idxSidebar].fire();
+                    e.consume();
+                    return;
+                }
+            }
+
+            if (enTexto) return;
+
+            switch (e.getCode()) {
+                case DIGIT1, NUMPAD1 -> { irAInicio(); e.consume(); }
+                case DIGIT2, NUMPAD2 -> { irAApartar(); e.consume(); }
+                case DIGIT3, NUMPAD3 -> { irAApartados(); e.consume(); }
+                case DIGIT4, NUMPAD4 -> { irADisponibilidad(); e.consume(); }
+                case DIGIT5, NUMPAD5 -> { irALaboratorios(); e.consume(); }
+                case DIGIT6, NUMPAD6 -> { irAMaestros(); e.consume(); }
+                case DIGIT7, NUMPAD7 -> { irAReportes(); e.consume(); }
+                case DIGIT8, NUMPAD8 -> { irAAyuda(); e.consume(); }
+                case DIGIT9, NUMPAD9 -> { cambiarEdificio(); e.consume(); }
+                default -> { }
+            }
+        });
+    }
+
+    public static void sincronizarEstados() {
+        LocalDate hoy = LocalDate.now();
+        int horaActual = LocalTime.now().getHour();
+
+        List<Laboratorio> labsReabrir = new ArrayList<>();
+        for (Laboratorio l : CIndicadores.listalaboratorios.obtenerTodos()) {
+            if ("Mantenimiento".equalsIgnoreCase(l.getEstado())) {
+                LocalDate reap = Util.parsearFecha(l.getReapertura());
+                if (reap != null && !reap.isAfter(hoy)) {
+                    labsReabrir.add(l);
+                }
+            }
+        }
+
+        List<Apartado> apartadosRealizados = new ArrayList<>();
+        for (Apartado a : CIndicadores.listaapartados.obtenerTodos()) {
+            if ("Confirmado".equalsIgnoreCase(a.getEstado())) {
+                LocalDate f = Util.parsearFecha(a.getFecha());
+                if (f != null && (f.isBefore(hoy) || (f.equals(hoy) && a.getHoraFin() <= horaActual))) {
+                    apartadosRealizados.add(a);
+                }
+            }
+        }
+
+        if (labsReabrir.isEmpty() && apartadosRealizados.isEmpty()) return;
+
+        BaseDatos bd = Conexion_Access.obtenerBaseDatos();
+        boolean ok = !bd.estaConectada() || bd.ejecutarEnTransaccion(() -> {
+            for (Laboratorio l : labsReabrir) {
+                if (!bd.modificarVarios("Laboratorios",
+                        new String[]{"Estado", "Motivo", "Reapertura"},
+                        new Object[]{"Disponible", "", ""},
+                        "Clave", l.getClave())) {
+                    return false;
+                }
+            }
+            for (Apartado a : apartadosRealizados) {
+                if (!bd.modificarSeguro("Apartados", "Estado", "Realizado", "Folio", a.getFolio())) {
+                    return false;
+                }
+            }
+            return true;
+        });
+
+        if (ok) {
+            for (Laboratorio l : labsReabrir) {
+                l.setEstado("Disponible");
+                l.setMotivo("");
+                l.setReapertura("");
+            }
+            for (Apartado a : apartadosRealizados) {
+                a.setEstado("Realizado");
+            }
         }
     }
 
@@ -137,11 +282,23 @@ public class CPrincipal {
         return !"Cancelado".equalsIgnoreCase(estado) && !"No asistió".equalsIgnoreCase(estado);
     }
 
+    public static boolean esPendiente(Apartado a) {
+        return a != null && "Confirmado".equalsIgnoreCase(a.getEstado());
+    }
+
+    public static boolean estaEnMantenimientoEnFecha(Laboratorio lab, LocalDate fecha) {
+        if (lab == null || !"Mantenimiento".equalsIgnoreCase(lab.getEstado())) return false;
+        if (fecha == null) return true;
+        if (fecha.isBefore(LocalDate.now())) return false;
+        LocalDate reapertura = Util.parsearFecha(lab.getReapertura());
+        return reapertura == null || fecha.isBefore(reapertura);
+    }
+
     public static boolean perteneceAEdificioActual(Apartado a) {
         if (edificioActual == null || a == null) return true;
         for (Laboratorio l : CIndicadores.listalaboratorios.obtenerTodos()) {
             if (l.getClave() != null && l.getClave().equalsIgnoreCase(a.getClaveLab())) {
-                return edificioActual.getPrefijo().equalsIgnoreCase(l.getPrefijoEdificio());
+                return edificioActual.getPrefijo() != null && edificioActual.getPrefijo().equalsIgnoreCase(l.getPrefijoEdificio());
             }
         }
         return false;
@@ -154,17 +311,113 @@ public class CPrincipal {
         @FXML private VBox listaEdificios;
         @FXML private Button btnAgregar, btnAyuda;
 
+        private final List<Button> botonesEdificio = new ArrayList<>();
+        private final List<Edificio> edificiosRenderizados = new ArrayList<>();
+        private String bufferDigitos = "";
+        private long ultimoDigitoMs = 0;
+
         @FXML
         private void initialize() {
             scrollEdificios.prefViewportHeightProperty().bind(Bindings.min(326.0, listaEdificios.heightProperty().add(4)));
+            raiz.addEventFilter(KeyEvent.KEY_PRESSED, this::manejarTecla);
             reconstruir();
+        }
+
+        private void manejarTecla(KeyEvent e) {
+            int focoIdx = -1;
+            for (int i = 0; i < botonesEdificio.size(); i++) {
+                if (botonesEdificio.get(i).isFocused()) {
+                    focoIdx = i;
+                    break;
+                }
+            }
+
+            if (e.getCode() == KeyCode.DOWN && !botonesEdificio.isEmpty()) {
+                botonesEdificio.get((focoIdx + 1) % botonesEdificio.size()).requestFocus();
+                e.consume();
+                return;
+            }
+            if (e.getCode() == KeyCode.UP && !botonesEdificio.isEmpty()) {
+                int prev = (focoIdx <= 0) ? botonesEdificio.size() - 1 : focoIdx - 1;
+                botonesEdificio.get(prev).requestFocus();
+                e.consume();
+                return;
+            }
+            if (e.getCode() == KeyCode.ENTER && focoIdx >= 0) {
+                botonesEdificio.get(focoIdx).fire();
+                e.consume();
+                return;
+            }
+            if (e.getCode() == KeyCode.R && focoIdx >= 0) {
+                renombrar(edificiosRenderizados.get(focoIdx));
+                e.consume();
+                return;
+            }
+            if (e.getCode() == KeyCode.DELETE && focoIdx >= 0) {
+                eliminar(edificiosRenderizados.get(focoIdx));
+                e.consume();
+                return;
+            }
+            if (e.getCode() == KeyCode.A) {
+                agregarEdificio();
+                e.consume();
+                return;
+            }
+            if (e.getCode() == KeyCode.H) {
+                verAyuda();
+                e.consume();
+                return;
+            }
+
+            String txt = e.getText();
+            if (txt != null && txt.length() == 1 && Character.isDigit(txt.charAt(0))) {
+                long ahora = System.currentTimeMillis();
+                if (ahora - ultimoDigitoMs > 800) bufferDigitos = "";
+                ultimoDigitoMs = ahora;
+                bufferDigitos += txt;
+                Integer num = Util.entero(bufferDigitos);
+                if (num != null && num >= 1 && num <= botonesEdificio.size()) {
+                    if (botonesEdificio.size() <= 9 || bufferDigitos.length() >= 2) {
+                        botonesEdificio.get(num - 1).fire();
+                        bufferDigitos = "";
+                    } else {
+                        botonesEdificio.get(num - 1).requestFocus();
+                    }
+                    e.consume();
+                } else {
+                    bufferDigitos = "";
+                }
+            }
+        }
+
+        private boolean existeNombreEdificio(String nombre, String prefijoIgnorar) {
+            for (Edificio e : CIndicadores.listaedificios.obtenerTodos()) {
+                if (prefijoIgnorar != null && prefijoIgnorar.equalsIgnoreCase(e.getPrefijo())) continue;
+                if (e.getNombre() != null && e.getNombre().equalsIgnoreCase(nombre)) return true;
+            }
+            return false;
+        }
+
+        private void renombrar(Edificio ed) {
+            pedirTexto("Renombrar", "Nuevo nombre:", ed.getNombre(), txt -> {
+                if (txt == null || txt.trim().isEmpty()) return "El nombre no puede estar vacío.";
+                String nuevoNombre = txt.trim();
+                if (nuevoNombre.length() > 100) return "El nombre no puede superar 100 caracteres.";
+                if (existeNombreEdificio(nuevoNombre, ed.getPrefijo())) return "Ya existe un edificio con ese nombre.";
+                BaseDatos bd = Conexion_Access.obtenerBaseDatos();
+                boolean ok = bd.modificarSeguro("Edificios", "Nombre", nuevoNombre, "Prefijo", ed.getPrefijo());
+                if (!ok) return "Error al actualizar el edificio en la base de datos.";
+                ed.setNombre(nuevoNombre);
+                return null;
+            });
         }
 
         private void reconstruir() {
             listaEdificios.getChildren().clear();
+            botonesEdificio.clear();
+            edificiosRenderizados.clear();
             ObservableList<Edificio> lista = CIndicadores.listaedificios.obtenerTodos();
             for (int i = 0; i < lista.size(); i++) {
-                final int idx = i;
                 Edificio ed = lista.get(i);
 
                 Label num = new Label(String.valueOf(i + 1));
@@ -178,9 +431,9 @@ public class CPrincipal {
 
                 int countLabs = 0;
                 for (Laboratorio l : CIndicadores.listalaboratorios.obtenerTodos()) {
-                    if (l.getPrefijoEdificio().equalsIgnoreCase(ed.getPrefijo())) countLabs++;
+                    if (l.getPrefijoEdificio() != null && l.getPrefijoEdificio().equalsIgnoreCase(ed.getPrefijo())) countLabs++;
                 }
-                Label det = new Label(countLabs + " laboratorios registrados");
+                Label det = new Label(countLabs == 1 ? "1 laboratorio registrado" : countLabs + " laboratorios registrados");
                 det.getStyleClass().add("edificio-detalle");
 
                 Button btn = new Button("", new HBox(14, badge, new VBox(2, nom, det)));
@@ -194,21 +447,14 @@ public class CPrincipal {
 
                 Button ren = new Button("✎");
                 ren.getStyleClass().add("btn-icono");
-                ren.setOnAction(e -> pedirTexto("Renombrar", "Nuevo nombre:", ed.getNombre(), txt -> {
-                    if (txt == null || txt.trim().isEmpty()) return "El nombre no puede estar vacío.";
-                    String nuevoNombre = txt.trim();
-                    Conexion_Access con = new Conexion_Access("", "ApartadosLabFIT.accdb", "", "");
-                    BaseDatos bd = new BaseDatos(con.getConexion());
-                    boolean ok = bd.modificarSeguro("Edificios", "Nombre", nuevoNombre, "Prefijo", ed.getPrefijo());
-                    con.cerrarConexion();
-                    if (!ok) return "Error al actualizar el edificio en la base de datos.";
-                    ed.setNombre(nuevoNombre);
-                    return null;
-                }));
+                ren.setOnAction(e -> renombrar(ed));
 
                 Button elim = new Button("🗑");
                 elim.getStyleClass().addAll("btn-icono", "btn-icono-peligro");
                 elim.setOnAction(e -> eliminar(ed));
+
+                botonesEdificio.add(btn);
+                edificiosRenderizados.add(ed);
 
                 HBox.setHgrow(btn, Priority.ALWAYS);
                 listaEdificios.getChildren().add(new HBox(8, btn, ren, elim));
@@ -243,11 +489,11 @@ public class CPrincipal {
             pedirTexto("Agregar edificio", "Nombre:", "", txt -> {
                 if (txt == null || txt.trim().isEmpty()) return "Escribe el nombre.";
                 String nombre = txt.trim();
+                if (nombre.length() > 100) return "El nombre no puede superar 100 caracteres.";
+                if (existeNombreEdificio(nombre, null)) return "Ya existe un edificio con ese nombre.";
                 String prefijo = siguientePrefijoEdificio();
-                Conexion_Access con = new Conexion_Access("", "ApartadosLabFIT.accdb", "", "");
-                BaseDatos bd = new BaseDatos(con.getConexion());
-                boolean ok = bd.insertar("Edificios", "Prefijo, Nombre", new String[]{prefijo, nombre});
-                con.cerrarConexion();
+                BaseDatos bd = Conexion_Access.obtenerBaseDatos();
+                boolean ok = bd.insertar("Edificios", "Prefijo, Nombre", new Object[]{prefijo, nombre});
                 if (!ok) return "Error al guardar el edificio en la base de datos.";
                 CIndicadores.listaedificios.agregar(new Edificio(prefijo, nombre));
                 return null;
@@ -255,20 +501,44 @@ public class CPrincipal {
         }
 
         private void eliminar(Edificio ed) {
+            List<Laboratorio> labsEdificio = new ArrayList<>();
             for (Laboratorio l : CIndicadores.listalaboratorios.obtenerTodos()) {
-                if (l.getPrefijoEdificio().equalsIgnoreCase(ed.getPrefijo())) {
-                    Util.mensaje(Alert.AlertType.WARNING, "Aviso", "No se puede eliminar: tiene laboratorios registrados.");
-                    return;
+                if (l.getPrefijoEdificio() != null && l.getPrefijoEdificio().equalsIgnoreCase(ed.getPrefijo())) {
+                    labsEdificio.add(l);
                 }
             }
-            if (Util.confirmar("Eliminar", "¿Eliminar «" + ed.getNombre() + "»?", "Se borrarán sus datos.")) {
-                Conexion_Access con = new Conexion_Access("", "ApartadosLabFIT.accdb", "", "");
-                BaseDatos bd = new BaseDatos(con.getConexion());
-                boolean ok = bd.eliminar("Edificios", "Prefijo", ed.getPrefijo());
-                con.cerrarConexion();
+            for (Laboratorio l : labsEdificio) {
+                for (Apartado a : CIndicadores.listaapartados.obtenerTodos()) {
+                    if (a.getClaveLab() != null && a.getClaveLab().equalsIgnoreCase(l.getClave()) && CPrincipal.esPendiente(a)) {
+                        Util.mensaje(Alert.AlertType.WARNING, "Aviso",
+                                "No se puede eliminar: el laboratorio «" + l.getNombre() + "» tiene apartados confirmados pendientes.");
+                        return;
+                    }
+                }
+            }
+            String detalle = labsEdificio.isEmpty()
+                    ? "Se borrará el edificio."
+                    : "Se borrarán el edificio, sus " + labsEdificio.size() + " laboratorio(s), notas e historial.";
+            if (Util.confirmar("Eliminar", "¿Eliminar «" + ed.getNombre() + "»?", detalle)) {
+                BaseDatos bd = Conexion_Access.obtenerBaseDatos();
+                bd.asegurarTablaNotas();
+                boolean ok = bd.ejecutarEnTransaccion(() -> {
+                    for (Laboratorio l : labsEdificio) {
+                        if (!bd.eliminarSiExisten("NotasLaboratorio", "ClaveLab", l.getClave())) return false;
+                        if (!bd.eliminarSiExisten("Apartados", "ClaveLab", l.getClave())) return false;
+                        if (!bd.eliminarSiExisten("Laboratorios", "Clave", l.getClave())) return false;
+                    }
+                    return bd.eliminar("Edificios", "Prefijo", ed.getPrefijo());
+                });
                 if (!ok) {
                     Util.mensaje(Alert.AlertType.ERROR, "Error", "No se pudo eliminar el edificio en la base de datos.");
                     return;
+                }
+                for (Laboratorio l : labsEdificio) {
+                    String claveLab = l.getClave();
+                    CIndicadores.listaapartados.obtenerTodos().removeIf(
+                            a -> a.getClaveLab() != null && a.getClaveLab().equalsIgnoreCase(claveLab));
+                    CIndicadores.listalaboratorios.eliminar(l);
                 }
                 CIndicadores.listaedificios.eliminar(ed);
                 if (CPrincipal.edificioActual != null && CPrincipal.edificioActual.equals(ed)) {
@@ -317,7 +587,8 @@ public class CPrincipal {
 
             int totalLabs = 0, dispLabs = 0;
             for (Laboratorio l : CIndicadores.listalaboratorios.obtenerTodos()) {
-                if (CPrincipal.edificioActual == null || l.getPrefijoEdificio().equalsIgnoreCase(CPrincipal.edificioActual.getPrefijo())) {
+                if (CPrincipal.edificioActual == null
+                        || (l.getPrefijoEdificio() != null && l.getPrefijoEdificio().equalsIgnoreCase(CPrincipal.edificioActual.getPrefijo()))) {
                     totalLabs++;
                     if ("Disponible".equalsIgnoreCase(l.getEstado())) dispLabs++;
                 }
@@ -332,7 +603,6 @@ public class CPrincipal {
             colHorario.setCellValueFactory(new PropertyValueFactory<>("horario"));
             colLab.setCellValueFactory(new PropertyValueFactory<>("nombreLab"));
             colMateria.setCellValueFactory(new PropertyValueFactory<>("materia"));
-            colEstado.setCellValueFactory(new PropertyValueFactory<>("estado"));
             Util.columnaChip(colEstado, Apartado::getEstado);
 
             tablaProximos.setPlaceholder(new Label("No hay apartados próximos."));
@@ -374,6 +644,7 @@ public class CPrincipal {
             cmbInicio.setValue("12:00");
             cmbFin.setValue("14:00");
 
+            dpFecha.setConverter(Util.convertidorFecha());
             dpFecha.setValue(LocalDate.now().plusDays(1));
             dpFecha.valueProperty().addListener((o, a, n) -> refrescarLabs());
             cmbLab.valueProperty().addListener((o, a, n) -> mostrarLab());
@@ -382,19 +653,29 @@ public class CPrincipal {
 
         private void refrescarLabs() {
             LocalDate dia = dpFecha.getValue();
-            lblTituloOcupacion.setText(dia == null ? "Ocupación" : "Ocupación: " + dia);
+            lblTituloOcupacion.setText(dia == null ? "Ocupación" : "Ocupación · " + Util.formato(dia));
 
+            Laboratorio previo = cmbLab.getValue();
             ObservableList<Laboratorio> libres = FXCollections.observableArrayList();
             for (Laboratorio l : CIndicadores.listalaboratorios.obtenerTodos()) {
-                if (CPrincipal.edificioActual == null || l.getPrefijoEdificio().equalsIgnoreCase(CPrincipal.edificioActual.getPrefijo())) {
-                    if (!"Mantenimiento".equalsIgnoreCase(l.getEstado())) {
+                if (CPrincipal.edificioActual == null
+                        || (l.getPrefijoEdificio() != null && l.getPrefijoEdificio().equalsIgnoreCase(CPrincipal.edificioActual.getPrefijo()))) {
+                    if (!CPrincipal.estaEnMantenimientoEnFecha(l, dia)) {
                         libres.add(l);
                     }
                 }
             }
             cmbLab.setItems(libres);
             cmbLab.setDisable(libres.isEmpty());
-            if (!libres.isEmpty()) cmbLab.setValue(libres.get(0));
+            if (!libres.isEmpty()) {
+                if (previo != null && libres.contains(previo)) {
+                    cmbLab.setValue(previo);
+                } else {
+                    cmbLab.setValue(libres.get(0));
+                }
+            } else {
+                cmbLab.setValue(null);
+            }
             mostrarLab();
         }
 
@@ -410,10 +691,16 @@ public class CPrincipal {
             LocalDate dia = dpFecha.getValue();
             if (dia != null) {
                 String dStr = dia.toString();
+                List<Apartado> delDia = new ArrayList<>();
                 for (Apartado a : CIndicadores.listaapartados.obtenerTodos()) {
-                    if (a.getClaveLab().equalsIgnoreCase(l.getClave()) && dStr.equals(a.getFecha()) && CPrincipal.ocupaHorario(a)) {
-                        oc.add(a.getHorario() + " - " + a.getMateria() + " (" + a.getGrupo() + ") · " + a.getNombreMaestro());
+                    if (a.getClaveLab() != null && a.getClaveLab().equalsIgnoreCase(l.getClave())
+                            && dStr.equals(a.getFecha()) && CPrincipal.ocupaHorario(a)) {
+                        delDia.add(a);
                     }
+                }
+                delDia.sort(Comparator.comparingInt(Apartado::getHoraInicio));
+                for (Apartado a : delDia) {
+                    oc.add(a.getHorario() + " - " + a.getMateria() + " (" + a.getGrupo() + ") · " + a.getNombreMaestro());
                 }
             }
             listaOcupacion.setItems(oc);
@@ -433,12 +720,25 @@ public class CPrincipal {
                 Util.mostrarMensaje(lblMensaje, "Completa todos los campos obligatorios.", false);
                 return;
             }
-            if (fecha.isBefore(LocalDate.now())) {
+            LocalDate hoy = LocalDate.now();
+            if (fecha.isBefore(hoy)) {
                 Util.mostrarMensaje(lblMensaje, "No se pueden registrar apartados en fechas pasadas.", false);
+                return;
+            }
+            if (CPrincipal.estaEnMantenimientoEnFecha(lab, fecha)) {
+                Util.mostrarMensaje(lblMensaje, "El laboratorio se encuentra en mantenimiento en esa fecha.", false);
                 return;
             }
             if (materia.isEmpty() || grupo.isEmpty()) {
                 Util.mostrarMensaje(lblMensaje, "Escribe la materia y el grupo.", false);
+                return;
+            }
+            if (materia.length() > 100) {
+                Util.mostrarMensaje(lblMensaje, "La materia no puede superar 100 caracteres.", false);
+                return;
+            }
+            if (grupo.length() > 20) {
+                Util.mostrarMensaje(lblMensaje, "El grupo no puede superar 20 caracteres.", false);
                 return;
             }
             if (alum == null || alum <= 0) {
@@ -451,8 +751,18 @@ public class CPrincipal {
             }
 
             int hIni = Util.hora(iniStr), hFin = Util.hora(finStr);
-            if (hIni >= hFin) {
-                Util.mostrarMensaje(lblMensaje, "La hora de inicio debe ser menor a la hora de fin.", false);
+            if (hIni < 7 || hFin > 21 || hIni >= hFin) {
+                Util.mostrarMensaje(lblMensaje, "La hora de inicio debe ser menor a la hora de fin (07:00 a 21:00).", false);
+                return;
+            }
+            if (fecha.equals(hoy) && hIni <= LocalTime.now().getHour()) {
+                Util.mostrarMensaje(lblMensaje, "No se puede apartar en una hora que ya comenzó o pasó hoy.", false);
+                return;
+            }
+
+            String motivo = txtMotivo.getText() == null ? "" : txtMotivo.getText().trim();
+            if (motivo.length() > 255) {
+                Util.mostrarMensaje(lblMensaje, "El motivo no puede superar 255 caracteres.", false);
                 return;
             }
 
@@ -461,7 +771,7 @@ public class CPrincipal {
                 boolean traslapa = !(hFin <= a.getHoraInicio() || hIni >= a.getHoraFin());
                 if (!traslapa) continue;
 
-                if (a.getClaveLab().equalsIgnoreCase(lab.getClave())) {
+                if (a.getClaveLab() != null && a.getClaveLab().equalsIgnoreCase(lab.getClave())) {
                     Util.mostrarMensaje(lblMensaje, "El laboratorio ya está ocupado en ese horario por " + a.getNombreMaestro() + ".", false);
                     return;
                 }
@@ -479,14 +789,11 @@ public class CPrincipal {
                 }
             }
             String folio = "AP-" + String.format("%04d", maxFolio + 1);
-            String motivo = txtMotivo.getText() == null ? "" : txtMotivo.getText().trim();
 
-            Conexion_Access con = new Conexion_Access("", "ApartadosLabFIT.accdb", "", "");
-            BaseDatos bd = new BaseDatos(con.getConexion());
+            BaseDatos bd = Conexion_Access.obtenerBaseDatos();
             boolean ok = bd.insertar("Apartados", "Folio, ClaveLab, IdMaestro, NombreMaestro, NombreLab, Fecha, HoraInicio, HoraFin, Materia, Grupo, Alumnos, Estado, Motivo, Anotacion",
-                    new String[]{folio, lab.getClave(), String.valueOf(docente.getId()), docente.getNombre(), lab.getNombre(), fecha.toString(),
-                            String.valueOf(hIni), String.valueOf(hFin), materia, grupo, String.valueOf(alum), "Confirmado", motivo, ""});
-            con.cerrarConexion();
+                    new Object[]{folio, lab.getClave(), docente.getId(), docente.getNombre(), lab.getNombre(), fecha.toString(),
+                            hIni, hFin, materia, grupo, alum, "Confirmado", motivo, ""});
 
             if (!ok) {
                 Util.mostrarMensaje(lblMensaje, "Error al registrar el apartado en la base de datos.", false);
@@ -497,17 +804,22 @@ public class CPrincipal {
                     fecha.toString(), hIni, hFin, materia, grupo, alum, "Confirmado", motivo, "");
             CIndicadores.listaapartados.agregar(nodo);
 
-            limpiar();
+            limpiarCampos();
             mostrarLab();
             Util.mostrarMensaje(lblMensaje, "Apartado " + folio + " registrado con éxito.", true);
         }
 
-        @FXML
-        private void limpiar() {
+        private void limpiarCampos() {
             txtMateria.clear();
             txtGrupo.clear();
             txtAlumnos.clear();
             txtMotivo.clear();
+        }
+
+        @FXML
+        private void limpiar() {
+            limpiarCampos();
+            Util.ocultarMensaje(lblMensaje);
         }
     }
 
@@ -531,7 +843,6 @@ public class CPrincipal {
             colMateria.setCellValueFactory(new PropertyValueFactory<>("materia"));
             colGrupo.setCellValueFactory(new PropertyValueFactory<>("grupo"));
             colSolicitante.setCellValueFactory(new PropertyValueFactory<>("nombreMaestro"));
-            colEstado.setCellValueFactory(new PropertyValueFactory<>("estado"));
             Util.columnaChip(colEstado, Apartado::getEstado);
 
             cmbEstado.getItems().addAll("Todos", "Confirmado", "Realizado", "No asistió", "Cancelado");
@@ -588,10 +899,8 @@ public class CPrincipal {
                 return;
             }
             if (Util.confirmar("Cancelar", "¿Cancelar " + a.getFolio() + "?", "El laboratorio quedará libre.")) {
-                Conexion_Access con = new Conexion_Access("", "ApartadosLabFIT.accdb", "", "");
-                BaseDatos bd = new BaseDatos(con.getConexion());
+                BaseDatos bd = Conexion_Access.obtenerBaseDatos();
                 boolean ok = bd.modificarSeguro("Apartados", "Estado", "Cancelado", "Folio", a.getFolio());
-                con.cerrarConexion();
                 if (!ok) {
                     Util.mostrarMensaje(lblMensaje, "Error al cancelar en la base de datos.", false);
                     return;
@@ -611,10 +920,14 @@ public class CPrincipal {
                 Util.mostrarMensaje(lblMensaje, "El apartado ya está marcado como «" + a.getEstado() + "».", false);
                 return;
             }
-            Conexion_Access con = new Conexion_Access("", "ApartadosLabFIT.accdb", "", "");
-            BaseDatos bd = new BaseDatos(con.getConexion());
+            LocalDate fechaAp = Util.parsearFecha(a.getFecha());
+            LocalDate hoy = LocalDate.now();
+            if (fechaAp != null && (fechaAp.isAfter(hoy) || (fechaAp.equals(hoy) && a.getHoraInicio() > LocalTime.now().getHour()))) {
+                Util.mostrarMensaje(lblMensaje, "Solo se puede marcar «No asistió» después de la hora de inicio del apartado.", false);
+                return;
+            }
+            BaseDatos bd = Conexion_Access.obtenerBaseDatos();
             boolean ok = bd.modificarSeguro("Apartados", "Estado", "No asistió", "Folio", a.getFolio());
-            con.cerrarConexion();
             if (!ok) {
                 Util.mostrarMensaje(lblMensaje, "Error al actualizar el estado en la base de datos.", false);
                 return;
@@ -630,10 +943,12 @@ public class CPrincipal {
             Apartado a = tabla.getSelectionModel().getSelectedItem();
             if (a == null) return;
             String anotacion = txtAnotacion.getText() == null ? "" : txtAnotacion.getText().trim();
-            Conexion_Access con = new Conexion_Access("", "ApartadosLabFIT.accdb", "", "");
-            BaseDatos bd = new BaseDatos(con.getConexion());
+            if (anotacion.length() > 255) {
+                Util.mostrarMensaje(lblMensaje, "La anotación no puede superar 255 caracteres.", false);
+                return;
+            }
+            BaseDatos bd = Conexion_Access.obtenerBaseDatos();
             boolean ok = bd.modificarSeguro("Apartados", "Anotacion", anotacion, "Folio", a.getFolio());
-            con.cerrarConexion();
             if (!ok) {
                 Util.mostrarMensaje(lblMensaje, "Error al guardar la anotación en la base de datos.", false);
                 return;
@@ -653,6 +968,7 @@ public class CPrincipal {
         private void initialize() {
             String nomEd = (CPrincipal.edificioActual != null) ? CPrincipal.edificioActual.getNombre() : "Edificio";
             lblSubtitulo.setText("Laboratorios de " + nomEd + " por hora del día.");
+            dpDia.setConverter(Util.convertidorFecha());
             dpDia.setValue(LocalDate.now());
             dpDia.valueProperty().addListener((o, a, n) -> construir());
             construir();
@@ -675,7 +991,8 @@ public class CPrincipal {
 
             List<Laboratorio> labs = new ArrayList<>();
             for (Laboratorio l : CIndicadores.listalaboratorios.obtenerTodos()) {
-                if (CPrincipal.edificioActual == null || l.getPrefijoEdificio().equalsIgnoreCase(CPrincipal.edificioActual.getPrefijo())) {
+                if (CPrincipal.edificioActual == null
+                        || (l.getPrefijoEdificio() != null && l.getPrefijoEdificio().equalsIgnoreCase(CPrincipal.edificioActual.getPrefijo()))) {
                     labs.add(l);
                 }
             }
@@ -686,12 +1003,13 @@ public class CPrincipal {
                 nom.setAlignment(Pos.CENTER_LEFT);
                 cuadricula.add(nom, 0, i + 1);
 
-                boolean mant = "Mantenimiento".equalsIgnoreCase(lab.getEstado());
+                boolean mant = CPrincipal.estaEnMantenimientoEnFecha(lab, dia);
                 for (int h = 7; h < 21; h++) {
                     final int hora = h;
                     Apartado oc = null;
                     for (Apartado a : CIndicadores.listaapartados.obtenerTodos()) {
-                        if (a.getClaveLab().equalsIgnoreCase(lab.getClave()) && dia.toString().equals(a.getFecha()) && CPrincipal.ocupaHorario(a)) {
+                        if (a.getClaveLab() != null && a.getClaveLab().equalsIgnoreCase(lab.getClave())
+                                && dia.toString().equals(a.getFecha()) && CPrincipal.ocupaHorario(a)) {
                             if (hora >= a.getHoraInicio() && hora < a.getHoraFin()) {
                                 oc = a;
                                 break;
@@ -713,7 +1031,8 @@ public class CPrincipal {
     public static class Laboratorios {
         @FXML private Label lblEdificio, lblTituloDatos, lblSubtituloDatos, lblMensaje, lblMensajeEstado;
         @FXML private TableView<Laboratorio> tabla;
-        @FXML private TableColumn<Laboratorio, String> colId, colNombre, colUbicacion, colCapacidad, colEquipos, colResponsable, colEstado;
+        @FXML private TableColumn<Laboratorio, String> colId, colNombre, colUbicacion, colResponsable, colEstado;
+        @FXML private TableColumn<Laboratorio, Integer> colCapacidad, colEquipos;
         @FXML private TextField txtClave, txtNombre, txtCapacidad, txtEquipos, txtSoftware, txtResponsable, txtMotivo;
         @FXML private ComboBox<String> cmbEdificio, cmbPlanta, cmbEstado;
         @FXML private TextArea txtCaracteristicas, txtNota;
@@ -733,7 +1052,6 @@ public class CPrincipal {
             colCapacidad.setCellValueFactory(new PropertyValueFactory<>("capacidad"));
             colEquipos.setCellValueFactory(new PropertyValueFactory<>("equipos"));
             colResponsable.setCellValueFactory(new PropertyValueFactory<>("responsable"));
-            colEstado.setCellValueFactory(new PropertyValueFactory<>("estado"));
             Util.columnaChip(colEstado, Laboratorio::getEstado);
 
             for (Edificio e : CIndicadores.listaedificios.obtenerTodos()) {
@@ -741,10 +1059,12 @@ public class CPrincipal {
             }
             cmbPlanta.getItems().addAll("Planta Baja", "Planta Alta");
             cmbEstado.getItems().addAll("Disponible", "Mantenimiento");
+            dpReapertura.setConverter(Util.convertidorFecha());
 
             ObservableList<Laboratorio> labsEd = FXCollections.observableArrayList();
             for (Laboratorio l : CIndicadores.listalaboratorios.obtenerTodos()) {
-                if (CPrincipal.edificioActual == null || l.getPrefijoEdificio().equalsIgnoreCase(CPrincipal.edificioActual.getPrefijo())) {
+                if (CPrincipal.edificioActual == null
+                        || (l.getPrefijoEdificio() != null && l.getPrefijoEdificio().equalsIgnoreCase(CPrincipal.edificioActual.getPrefijo()))) {
                     labsEd.add(l);
                 }
             }
@@ -819,6 +1139,49 @@ public class CPrincipal {
             return false;
         }
 
+        private boolean existeNombreLabEnEdificio(String nombre, String prefijoEdificio, String claveIgnorar) {
+            for (Laboratorio l : CIndicadores.listalaboratorios.obtenerTodos()) {
+                if (claveIgnorar != null && claveIgnorar.equalsIgnoreCase(l.getClave())) continue;
+                if (l.getPrefijoEdificio() != null && l.getPrefijoEdificio().equalsIgnoreCase(prefijoEdificio)
+                        && l.getNombre() != null && l.getNombre().equalsIgnoreCase(nombre)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private List<Apartado> apartadosAfectadosMantenimiento(Laboratorio lab, String reapertura) {
+            LocalDate hoy = LocalDate.now();
+            LocalDate fin = Util.parsearFecha(reapertura);
+            List<Apartado> afectados = new ArrayList<>();
+            for (Apartado a : CIndicadores.listaapartados.obtenerTodos()) {
+                if (a.getClaveLab() != null && a.getClaveLab().equalsIgnoreCase(lab.getClave())
+                        && "Confirmado".equalsIgnoreCase(a.getEstado())) {
+                    LocalDate f = Util.parsearFecha(a.getFecha());
+                    if (f != null && !f.isBefore(hoy) && (fin == null || f.isBefore(fin))) {
+                        afectados.add(a);
+                    }
+                }
+            }
+            return afectados;
+        }
+
+        private boolean cancelarAfectadosEnBD(BaseDatos bd, List<Apartado> afectados) {
+            if (afectados.isEmpty()) return true;
+            for (Apartado a : afectados) {
+                if (!bd.modificarSeguro("Apartados", "Estado", "Cancelado", "Folio", a.getFolio())) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private void marcarAfectadosCanceladosEnMemoria(List<Apartado> afectados) {
+            for (Apartado a : afectados) {
+                a.setEstado("Cancelado");
+            }
+        }
+
         @FXML
         private void guardarLaboratorio() {
             String nom = txtNombre.getText().trim();
@@ -826,6 +1189,8 @@ public class CPrincipal {
             Integer eq = Util.entero(txtEquipos.getText());
             String resp = txtResponsable.getText().trim();
             String prefijoEd = cmbEdificio.getValue();
+            String software = txtSoftware.getText().trim();
+            String caracteristicas = txtCaracteristicas.getText().trim();
 
             if (nom.isEmpty() || cap == null || eq == null || resp.isEmpty() || prefijoEd == null) {
                 Util.mostrarMensaje(lblMensaje, "Completa todos los campos obligatorios.", false);
@@ -835,27 +1200,73 @@ public class CPrincipal {
                 Util.mostrarMensaje(lblMensaje, "La capacidad debe ser mayor a 0 y los equipos 0 o más.", false);
                 return;
             }
+            if (nom.length() > 100 || resp.length() > 100) {
+                Util.mostrarMensaje(lblMensaje, "El nombre y el responsable no pueden superar 100 caracteres.", false);
+                return;
+            }
+            if (software.length() > 255 || caracteristicas.length() > 255) {
+                Util.mostrarMensaje(lblMensaje, "El software y las características no pueden superar 255 caracteres.", false);
+                return;
+            }
+            if (existeNombreLabEnEdificio(nom, prefijoEd, sel == null ? null : sel.getClave())) {
+                Util.mostrarMensaje(lblMensaje, "Ya existe un laboratorio con ese nombre en el mismo edificio.", false);
+                return;
+            }
 
             if (sel != null) {
-                String planta = cmbPlanta.getValue();
-                String software = txtSoftware.getText().trim();
-                String caracteristicas = txtCaracteristicas.getText().trim();
-                String estado = cmbEstado.getValue();
+                String planta = cmbPlanta.getValue() == null ? "Planta Baja" : cmbPlanta.getValue();
+                String estado = cmbEstado.getValue() == null ? "Disponible" : cmbEstado.getValue();
+                boolean mant = "Mantenimiento".equalsIgnoreCase(estado);
+                String motivo = mant && txtMotivo.getText() != null ? txtMotivo.getText().trim() : "";
+                LocalDate fechaReap = mant ? dpReapertura.getValue() : null;
+                if (mant && fechaReap != null && !fechaReap.isAfter(LocalDate.now())) {
+                    Util.mostrarMensaje(lblMensaje, "La fecha de reapertura debe ser posterior a hoy.", false);
+                    return;
+                }
+                String reapertura = (fechaReap != null) ? fechaReap.toString() : "";
 
-                Conexion_Access con = new Conexion_Access("", "ApartadosLabFIT.accdb", "", "");
-                BaseDatos bd = new BaseDatos(con.getConexion());
-                boolean ok = bd.modificarVarios(
-                        "Laboratorios",
-                        new String[]{"Nombre", "Planta", "Capacidad", "Equipos", "Responsable", "Software", "Caracteristicas", "Estado"},
-                        new String[]{nom, planta, String.valueOf(cap), String.valueOf(eq), resp, software, caracteristicas, estado},
-                        "Clave",
-                        sel.getClave()
-                );
-                con.cerrarConexion();
+                if (motivo.length() > 255) {
+                    Util.mostrarMensaje(lblMensaje, "El motivo no puede superar 255 caracteres.", false);
+                    return;
+                }
+
+                List<Apartado> afectados = mant ? apartadosAfectadosMantenimiento(sel, reapertura) : Collections.emptyList();
+                if (!afectados.isEmpty() && !Util.confirmar("Mantenimiento",
+                        "Se cancelarán " + afectados.size() + " apartado(s) confirmado(s).",
+                        "Al poner el laboratorio en mantenimiento, esos apartados quedarán cancelados. ¿Continuar?")) {
+                    return;
+                }
+
+                String nombreAnterior = sel.getNombre();
+                BaseDatos bd = Conexion_Access.obtenerBaseDatos();
+                boolean ok = bd.ejecutarEnTransaccion(() -> {
+                    boolean updLab = bd.modificarVarios(
+                            "Laboratorios",
+                            new String[]{"Nombre", "Planta", "Capacidad", "Equipos", "Responsable", "Software", "Caracteristicas", "Estado", "Motivo", "Reapertura"},
+                            new Object[]{nom, planta, cap, eq, resp, software, caracteristicas, estado, motivo, reapertura},
+                            "Clave",
+                            sel.getClave()
+                    );
+                    if (!updLab) return false;
+                    if (!nom.equals(nombreAnterior)
+                            && !bd.modificarSeguroSiExisten("Apartados", "NombreLab", nom, "ClaveLab", sel.getClave())) {
+                        return false;
+                    }
+                    return cancelarAfectadosEnBD(bd, afectados);
+                });
 
                 if (!ok) {
                     Util.mostrarMensaje(lblMensaje, "Error al guardar los cambios en la base de datos.", false);
                     return;
+                }
+
+                marcarAfectadosCanceladosEnMemoria(afectados);
+                if (!nom.equals(nombreAnterior)) {
+                    for (Apartado a : CIndicadores.listaapartados.obtenerTodos()) {
+                        if (a.getClaveLab() != null && a.getClaveLab().equalsIgnoreCase(sel.getClave())) {
+                            a.setNombreLab(nom);
+                        }
+                    }
                 }
 
                 sel.setNombre(nom);
@@ -866,25 +1277,29 @@ public class CPrincipal {
                 sel.setSoftware(software);
                 sel.setCaracteristicas(caracteristicas);
                 sel.setEstado(estado);
+                sel.setMotivo(motivo);
+                sel.setReapertura(reapertura);
+                txtMotivo.setText(motivo);
+                dpReapertura.setValue(Util.parsearFecha(reapertura));
 
                 tabla.refresh();
                 Util.mostrarMensaje(lblMensaje, "Cambios guardados.", true);
             } else {
                 String clv = txtClave.getText().trim().isEmpty() ? siguienteClaveLab() : txtClave.getText().trim();
+                if (clv.length() > 10) {
+                    Util.mostrarMensaje(lblMensaje, "La clave del laboratorio no puede superar 10 caracteres.", false);
+                    return;
+                }
                 if (existeClaveLab(clv)) {
                     Util.mostrarMensaje(lblMensaje, "Ya existe un laboratorio con la clave «" + clv + "».", false);
                     return;
                 }
 
-                String planta = cmbPlanta.getValue();
-                String software = txtSoftware.getText().trim();
-                String caracteristicas = txtCaracteristicas.getText().trim();
+                String planta = cmbPlanta.getValue() == null ? "Planta Baja" : cmbPlanta.getValue();
 
-                Conexion_Access con = new Conexion_Access("", "ApartadosLabFIT.accdb", "", "");
-                BaseDatos bd = new BaseDatos(con.getConexion());
+                BaseDatos bd = Conexion_Access.obtenerBaseDatos();
                 boolean ok = bd.insertar("Laboratorios", "Clave, PrefijoEdificio, Nombre, Planta, Capacidad, Equipos, Responsable, Software, Caracteristicas, Estado, Motivo, Reapertura",
-                        new String[]{clv, prefijoEd, nom, planta, String.valueOf(cap), String.valueOf(eq), resp, software, caracteristicas, "Disponible", "", ""});
-                con.cerrarConexion();
+                        new Object[]{clv, prefijoEd, nom, planta, cap, eq, resp, software, caracteristicas, "Disponible", "", ""});
 
                 if (!ok) {
                     Util.mostrarMensaje(lblMensaje, "Error al registrar el laboratorio en la base de datos.", false);
@@ -895,39 +1310,48 @@ public class CPrincipal {
                         software, caracteristicas, "Disponible", "", "");
                 CIndicadores.listalaboratorios.agregar(nodo);
 
-                if (CPrincipal.edificioActual == null || prefijoEd.equalsIgnoreCase(CPrincipal.edificioActual.getPrefijo())) {
+                boolean mismoEdificio = CPrincipal.edificioActual == null
+                        || prefijoEd.equalsIgnoreCase(CPrincipal.edificioActual.getPrefijo());
+                if (mismoEdificio) {
                     tabla.getItems().add(nodo);
                 }
 
                 prepararNuevo();
-                Util.mostrarMensaje(lblMensaje, "Laboratorio agregado.", true);
+                Util.mostrarMensaje(lblMensaje,
+                        mismoEdificio ? "Laboratorio agregado." : "Laboratorio agregado al edificio " + prefijoEd + ".",
+                        true);
             }
         }
 
         @FXML
         private void eliminarLaboratorio() {
-            if (sel == null) return;
+            if (sel == null) {
+                Util.mostrarMensaje(lblMensaje, "Selecciona un laboratorio primero.", false);
+                return;
+            }
             for (Apartado a : CIndicadores.listaapartados.obtenerTodos()) {
-                if (a.getClaveLab().equalsIgnoreCase(sel.getClave()) && CPrincipal.ocupaHorario(a)) {
-                    Util.mensaje(Alert.AlertType.WARNING, "Aviso", "No se puede eliminar: tiene apartados activos.");
+                if (a.getClaveLab() != null && a.getClaveLab().equalsIgnoreCase(sel.getClave()) && CPrincipal.esPendiente(a)) {
+                    Util.mensaje(Alert.AlertType.WARNING, "Aviso", "No se puede eliminar: tiene apartados confirmados pendientes.");
                     return;
                 }
             }
-            if (Util.confirmar("Eliminar", "¿Eliminar «" + sel.getNombre() + "»?", "Se borrarán sus datos.")) {
-                Conexion_Access con = new Conexion_Access("", "ApartadosLabFIT.accdb", "", "");
-                BaseDatos bd = new BaseDatos(con.getConexion());
+            if (Util.confirmar("Eliminar", "¿Eliminar «" + sel.getNombre() + "»?", "Se borrarán sus datos, notas e historial de apartados.")) {
+                BaseDatos bd = Conexion_Access.obtenerBaseDatos();
                 bd.asegurarTablaNotas();
-                boolean ok = bd.eliminar("Laboratorios", "Clave", sel.getClave());
-                if (ok) {
-                    bd.eliminar("NotasLaboratorio", "ClaveLab", sel.getClave());
-                }
-                con.cerrarConexion();
+                boolean ok = bd.ejecutarEnTransaccion(() ->
+                        bd.eliminarSiExisten("NotasLaboratorio", "ClaveLab", sel.getClave())
+                                && bd.eliminarSiExisten("Apartados", "ClaveLab", sel.getClave())
+                                && bd.eliminar("Laboratorios", "Clave", sel.getClave())
+                );
 
                 if (!ok) {
                     Util.mostrarMensaje(lblMensaje, "Error al eliminar el laboratorio en la base de datos.", false);
                     return;
                 }
 
+                String claveEliminada = sel.getClave();
+                CIndicadores.listaapartados.obtenerTodos().removeIf(
+                        a -> a.getClaveLab() != null && a.getClaveLab().equalsIgnoreCase(claveEliminada));
                 CIndicadores.listalaboratorios.eliminar(sel);
                 tabla.getItems().remove(sel);
 
@@ -937,21 +1361,44 @@ public class CPrincipal {
         }
 
         private void aplicarEstado(String nuevoEstado, String motivo, String reapertura) {
-            Conexion_Access con = new Conexion_Access("", "ApartadosLabFIT.accdb", "", "");
-            BaseDatos bd = new BaseDatos(con.getConexion());
-            boolean ok = bd.modificarVarios(
-                    "Laboratorios",
-                    new String[]{"Estado", "Motivo", "Reapertura"},
-                    new String[]{nuevoEstado, motivo, reapertura},
-                    "Clave",
-                    sel.getClave()
-            );
-            con.cerrarConexion();
+            if (motivo != null && motivo.length() > 255) {
+                Util.mostrarMensaje(lblMensajeEstado, "El motivo no puede superar 255 caracteres.", false);
+                return;
+            }
+            boolean mant = "Mantenimiento".equalsIgnoreCase(nuevoEstado);
+            if (mant && reapertura != null && !reapertura.isEmpty()) {
+                LocalDate fechaReap = Util.parsearFecha(reapertura);
+                if (fechaReap != null && !fechaReap.isAfter(LocalDate.now())) {
+                    Util.mostrarMensaje(lblMensajeEstado, "La fecha de reapertura debe ser posterior a hoy.", false);
+                    return;
+                }
+            }
+            List<Apartado> afectados = mant ? apartadosAfectadosMantenimiento(sel, reapertura) : Collections.emptyList();
+            if (!afectados.isEmpty() && !Util.confirmar("Mantenimiento",
+                    "Se cancelarán " + afectados.size() + " apartado(s) confirmado(s).",
+                    "Al poner el laboratorio en mantenimiento, esos apartados quedarán cancelados. ¿Continuar?")) {
+                return;
+            }
+
+            BaseDatos bd = Conexion_Access.obtenerBaseDatos();
+            boolean ok = bd.ejecutarEnTransaccion(() -> {
+                boolean updLab = bd.modificarVarios(
+                        "Laboratorios",
+                        new String[]{"Estado", "Motivo", "Reapertura"},
+                        new Object[]{nuevoEstado, motivo, reapertura},
+                        "Clave",
+                        sel.getClave()
+                );
+                if (!updLab) return false;
+                return cancelarAfectadosEnBD(bd, afectados);
+            });
 
             if (!ok) {
                 Util.mostrarMensaje(lblMensajeEstado, "Error al guardar el estado en la base de datos.", false);
                 return;
             }
+
+            marcarAfectadosCanceladosEnMemoria(afectados);
 
             sel.setEstado(nuevoEstado);
             sel.setMotivo(motivo);
@@ -960,7 +1407,8 @@ public class CPrincipal {
             txtMotivo.setText(motivo);
             dpReapertura.setValue(Util.parsearFecha(reapertura));
             tabla.refresh();
-            Util.mostrarMensaje(lblMensajeEstado, "Estado guardado: " + nuevoEstado, true);
+            String extra = afectados.isEmpty() ? "" : " (" + afectados.size() + " apartado(s) cancelado(s))";
+            Util.mostrarMensaje(lblMensajeEstado, "Estado guardado: " + nuevoEstado + extra, true);
         }
 
         @FXML
@@ -997,11 +1445,13 @@ public class CPrincipal {
             }
             String texto = txtNota.getText() == null ? "" : txtNota.getText().trim();
             if (texto.isEmpty()) return;
+            if (texto.length() > 255) {
+                Util.mostrarMensaje(lblMensajeEstado, "La nota no puede superar 255 caracteres.", false);
+                return;
+            }
 
-            Conexion_Access con = new Conexion_Access("", "ApartadosLabFIT.accdb", "", "");
-            BaseDatos bd = new BaseDatos(con.getConexion());
-            boolean ok = bd.asegurarTablaNotas() && bd.insertar("NotasLaboratorio", "ClaveLab, Texto", new String[]{sel.getClave(), texto});
-            con.cerrarConexion();
+            BaseDatos bd = Conexion_Access.obtenerBaseDatos();
+            boolean ok = bd.asegurarTablaNotas() && bd.insertar("NotasLaboratorio", "ClaveLab, Texto", new Object[]{sel.getClave(), texto});
 
             if (!ok) {
                 Util.mostrarMensaje(lblMensajeEstado, "Error al guardar la nota en la base de datos.", false);
@@ -1068,21 +1518,55 @@ public class CPrincipal {
                 Util.mostrarMensaje(lblMensaje, "Escribe el nombre del maestro.", false);
                 return;
             }
+            if (correo.isEmpty() || !correo.matches("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")) {
+                Util.mostrarMensaje(lblMensaje, "Escribe un correo institucional válido.", false);
+                return;
+            }
+            if (nom.length() > 100 || correo.length() > 100 || depto.length() > 100) {
+                Util.mostrarMensaje(lblMensaje, "Nombre, correo y departamento no pueden superar 100 caracteres.", false);
+                return;
+            }
+            for (Maestro m : CIndicadores.listamaestros.obtenerTodos()) {
+                if (editando != null && m.getId() == editando.getId()) continue;
+                if (m.getNombre() != null && m.getNombre().equalsIgnoreCase(nom)) {
+                    Util.mostrarMensaje(lblMensaje, "Ya existe un maestro registrado con ese nombre.", false);
+                    return;
+                }
+                if (m.getCorreo() != null && m.getCorreo().equalsIgnoreCase(correo)) {
+                    Util.mostrarMensaje(lblMensaje, "Ya existe un maestro registrado con ese correo.", false);
+                    return;
+                }
+            }
+
             if (editando != null) {
-                Conexion_Access con = new Conexion_Access("", "ApartadosLabFIT.accdb", "", "");
-                BaseDatos bd = new BaseDatos(con.getConexion());
-                boolean ok = bd.modificarVarios(
-                        "Maestros",
-                        new String[]{"Nombre", "Correo", "Departamento"},
-                        new String[]{nom, correo, depto},
-                        "Id",
-                        editando.getId()
-                );
-                con.cerrarConexion();
+                String nombreAnterior = editando.getNombre();
+                BaseDatos bd = Conexion_Access.obtenerBaseDatos();
+                boolean ok = bd.ejecutarEnTransaccion(() -> {
+                    boolean upd = bd.modificarVarios(
+                            "Maestros",
+                            new String[]{"Nombre", "Correo", "Departamento"},
+                            new Object[]{nom, correo, depto},
+                            "Id",
+                            editando.getId()
+                    );
+                    if (!upd) return false;
+                    if (!nom.equals(nombreAnterior)) {
+                        return bd.modificarSeguroSiExisten("Apartados", "NombreMaestro", nom, "IdMaestro", editando.getId());
+                    }
+                    return true;
+                });
 
                 if (!ok) {
                     Util.mostrarMensaje(lblMensaje, "Error al guardar los cambios en la base de datos.", false);
                     return;
+                }
+
+                if (!nom.equals(nombreAnterior)) {
+                    for (Apartado a : CIndicadores.listaapartados.obtenerTodos()) {
+                        if (a.getIdMaestro() == editando.getId()) {
+                            a.setNombreMaestro(nom);
+                        }
+                    }
                 }
 
                 editando.setNombre(nom);
@@ -1096,13 +1580,14 @@ public class CPrincipal {
                 for (Maestro m : CIndicadores.listamaestros.obtenerTodos()) {
                     if (m.getId() > maxId) maxId = m.getId();
                 }
+                for (Apartado a : CIndicadores.listaapartados.obtenerTodos()) {
+                    if (a.getIdMaestro() > maxId) maxId = a.getIdMaestro();
+                }
                 int nextId = maxId + 1;
 
-                Conexion_Access con = new Conexion_Access("", "ApartadosLabFIT.accdb", "", "");
-                BaseDatos bd = new BaseDatos(con.getConexion());
+                BaseDatos bd = Conexion_Access.obtenerBaseDatos();
                 boolean ok = bd.insertar("Maestros", "Id, Nombre, Correo, Departamento",
-                        new String[]{String.valueOf(nextId), nom, correo, depto});
-                con.cerrarConexion();
+                        new Object[]{nextId, nom, correo, depto});
 
                 if (!ok) {
                     Util.mostrarMensaje(lblMensaje, "Error al agregar el maestro en la base de datos.", false);
@@ -1121,6 +1606,7 @@ public class CPrincipal {
         @FXML
         private void limpiar() {
             editando = null;
+            tabla.getSelectionModel().clearSelection();
             lblTituloForm.setText("Agregar maestro");
             btnGuardar.setText("Agregar maestro");
             txtNombre.clear();
@@ -1133,16 +1619,14 @@ public class CPrincipal {
             Maestro m = tabla.getSelectionModel().getSelectedItem();
             if (m == null) return;
             for (Apartado a : CIndicadores.listaapartados.obtenerTodos()) {
-                if (a.getIdMaestro() == m.getId() && CPrincipal.ocupaHorario(a)) {
-                    Util.mensaje(Alert.AlertType.WARNING, "Aviso", "No se puede eliminar: tiene apartados activos.");
+                if (a.getIdMaestro() == m.getId() && CPrincipal.esPendiente(a)) {
+                    Util.mensaje(Alert.AlertType.WARNING, "Aviso", "No se puede eliminar: tiene apartados confirmados pendientes.");
                     return;
                 }
             }
             if (Util.confirmar("Eliminar", "¿Eliminar a " + m.getNombre() + "?", "Ya no se podrá seleccionar.")) {
-                Conexion_Access con = new Conexion_Access("", "ApartadosLabFIT.accdb", "", "");
-                BaseDatos bd = new BaseDatos(con.getConexion());
-                boolean ok = bd.eliminar("Maestros", "Id", String.valueOf(m.getId()));
-                con.cerrarConexion();
+                BaseDatos bd = Conexion_Access.obtenerBaseDatos();
+                boolean ok = bd.eliminar("Maestros", "Id", m.getId());
 
                 if (!ok) {
                     Util.mostrarMensaje(lblMensaje, "Error al eliminar el maestro en la base de datos.", false);
@@ -1179,15 +1663,17 @@ public class CPrincipal {
         @FXML private Label lblSubtitulo, lblMensaje;
         @FXML private DatePicker dpDesde, dpHasta;
         @FXML private TableView<FilaReporte> tabla;
-        @FXML private TableColumn<FilaReporte, String> colLab, colApartados, colHoras, colAlumnos, colNoAsistio, colCancelados;
+        @FXML private TableColumn<FilaReporte, String> colLab;
+        @FXML private TableColumn<FilaReporte, Integer> colApartados, colHoras, colAlumnos, colNoAsistio, colCancelados;
         @FXML private BarChart<String, Number> grafica;
 
         private final ObservableList<FilaReporte> filas = FXCollections.observableArrayList();
+        private final List<Apartado> apartadosPeriodo = new ArrayList<>();
 
         @FXML
         private void initialize() {
-            dpDesde.setValue(LocalDate.now().minusDays(30));
-            dpHasta.setValue(LocalDate.now().plusDays(30));
+            dpDesde.setConverter(Util.convertidorFecha());
+            dpHasta.setConverter(Util.convertidorFecha());
 
             colLab.setCellValueFactory(new PropertyValueFactory<>("nombre"));
             colApartados.setCellValueFactory(new PropertyValueFactory<>("apartados"));
@@ -1201,6 +1687,22 @@ public class CPrincipal {
             if (grafica.getXAxis() instanceof CategoryAxis) {
                 ((CategoryAxis) grafica.getXAxis()).setTickLabelRotation(20);
             }
+            semanaActual();
+        }
+
+        @FXML
+        private void semanaActual() {
+            LocalDate hoy = LocalDate.now();
+            dpDesde.setValue(hoy.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)));
+            dpHasta.setValue(hoy.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY)));
+            generar();
+        }
+
+        @FXML
+        private void semanaAnterior() {
+            LocalDate base = dpDesde.getValue() != null ? dpDesde.getValue().minusWeeks(1) : LocalDate.now().minusWeeks(1);
+            dpDesde.setValue(base.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)));
+            dpHasta.setValue(base.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY)));
             generar();
         }
 
@@ -1211,17 +1713,21 @@ public class CPrincipal {
                 Util.mostrarMensaje(lblMensaje, "Fechas incorrectas.", false);
                 return;
             }
+            Util.ocultarMensaje(lblMensaje);
             filas.clear();
+            apartadosPeriodo.clear();
 
             for (Laboratorio l : CIndicadores.listalaboratorios.obtenerTodos()) {
-                if (CPrincipal.edificioActual != null && !l.getPrefijoEdificio().equalsIgnoreCase(CPrincipal.edificioActual.getPrefijo())) {
+                if (CPrincipal.edificioActual != null
+                        && (l.getPrefijoEdificio() == null || !l.getPrefijoEdificio().equalsIgnoreCase(CPrincipal.edificioActual.getPrefijo()))) {
                     continue;
                 }
                 FilaReporte r = new FilaReporte(l.getNombre());
                 for (Apartado a : CIndicadores.listaapartados.obtenerTodos()) {
-                    if (a.getClaveLab().equalsIgnoreCase(l.getClave())) {
+                    if (a.getClaveLab() != null && a.getClaveLab().equalsIgnoreCase(l.getClave())) {
                         LocalDate f = Util.parsearFecha(a.getFecha());
                         if (f != null && !f.isBefore(d) && !f.isAfter(h)) {
+                            apartadosPeriodo.add(a);
                             if ("Confirmado".equalsIgnoreCase(a.getEstado()) || "Realizado".equalsIgnoreCase(a.getEstado())) {
                                 int hrs = Math.max(1, a.getHoraFin() - a.getHoraInicio());
                                 r.sumarApartado(hrs, a.getAlumnos());
@@ -1237,8 +1743,22 @@ public class CPrincipal {
             }
 
             tabla.setItems(filas);
-            lblSubtitulo.setText("Reporte: " + d + " al " + h);
+            lblSubtitulo.setText("Periodo: " + d + " al " + h + " · " + apartadosPeriodo.size() + " registro(s)");
             grafica.getData().clear();
+
+            int maxHoras = 0;
+            for (FilaReporte f : filas) {
+                if (f.getHoras() > maxHoras) maxHoras = f.getHoras();
+            }
+            if (grafica.getYAxis() instanceof NumberAxis yAxis) {
+                yAxis.setAutoRanging(false);
+                yAxis.setLowerBound(0);
+                int tope = Math.max(4, ((maxHoras + 3) / 4) * 4);
+                int paso = Math.max(1, tope / 4);
+                yAxis.setUpperBound(tope);
+                yAxis.setTickUnit(paso);
+                yAxis.setMinorTickVisible(false);
+            }
 
             XYChart.Series<String, Number> s = new XYChart.Series<>();
             filas.forEach(f -> s.getData().add(new XYChart.Data<>(f.getNombre(), f.getHoras())));
@@ -1246,10 +1766,42 @@ public class CPrincipal {
         }
 
         @FXML
+        private void exportarPdf() {
+            LocalDate d = dpDesde.getValue(), h = dpHasta.getValue();
+            if (d == null || h == null || d.isAfter(h)) {
+                Util.mostrarMensaje(lblMensaje, "Selecciona un rango de fechas válido antes de exportar.", false);
+                return;
+            }
+            generar();
+            FileChooser fc = new FileChooser();
+            fc.setTitle("Exportar reporte semanal en PDF");
+            fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("Documento PDF (*.pdf)", "*.pdf"));
+            String nomEdDisplay = (CPrincipal.edificioActual != null) ? CPrincipal.edificioActual.getNombre() : "General";
+            String nomEdArchivo = nomEdDisplay.replaceAll("[^A-Za-z0-9_-]", "_");
+            fc.setInitialFileName("reporte-semanal-" + nomEdArchivo + "-" + d + "_a_" + h + ".pdf");
+            java.io.File arc = fc.showSaveDialog(tabla.getScene().getWindow());
+            if (arc == null) return;
+            if (!arc.getName().toLowerCase().endsWith(".pdf")) {
+                arc = new java.io.File(arc.getParentFile(), arc.getName() + ".pdf");
+            }
+
+            try {
+                GeneradorPdfSemanal.generar(arc, nomEdDisplay, d, h, apartadosPeriodo, filas);
+                Util.mostrarMensaje(lblMensaje, "PDF semanal exportado a " + arc.getName(), true);
+            } catch (IOException e) {
+                Util.mensaje(Alert.AlertType.ERROR, "Error al generar PDF", e.getMessage());
+            }
+        }
+
+        @FXML
         private void exportar() {
-            if (filas.isEmpty()) return;
+            if (filas.isEmpty()) {
+                Util.mostrarMensaje(lblMensaje, "No hay datos para exportar en el periodo seleccionado.", false);
+                return;
+            }
             FileChooser fc = new FileChooser();
             fc.setTitle("Exportar TXT");
+            fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("Archivo de texto (*.txt)", "*.txt"));
             String nomEd = (CPrincipal.edificioActual != null) ? CPrincipal.edificioActual.getNombre().replace(' ', '_') : "General";
             fc.setInitialFileName("reporte-" + nomEd + ".txt");
             java.io.File arc = fc.showSaveDialog(tabla.getScene().getWindow());

@@ -4,6 +4,8 @@ module ApartadosLabFIT {
     requires javafx.graphics;
     requires javafx.base;
     requires java.sql;
+    requires java.desktop;
+    requires com.github.librepdf.openpdf;
 
     exports application;
     exports application.controller;

@@ -25,7 +25,7 @@ public final class Util {
             + "anota observaciones o marca cuando el maestro no llegó.\n"
             + "4. En Laboratorios agrega, edita, elimina o pon en mantenimiento cada espacio.\n"
             + "5. En Maestros agrega docentes, edita sus datos o elimina los que ya no se necesiten.\n"
-            + "6. En Reportes consulta el uso de los laboratorios por periodo y expórtalo a un archivo de texto.\n\n"
+            + "6. En Reportes consulta el uso y los registros semanales de los laboratorios y expórtalos a PDF o archivo de texto.\n\n"
             + "Atajos: las teclas con el número abren el menú (o el edificio, si hay más de nueve se escriben los dos dígitos), ↑ ↓ se mueven, → entra a la vista y Esc regresa al menú.";
 
     private Util() { }
@@ -67,6 +67,8 @@ public final class Util {
         }
     }
 
+    private static final DateTimeFormatter FMT_LARGO = DateTimeFormatter.ofPattern("d 'de' MMMM 'de' yyyy", Locale.forLanguageTag("es-MX"));
+
     public static String formato(LocalDate fecha) {
         if (fecha == null) return "";
         return fecha.format(DateTimeFormatter.ofPattern("d 'de' MMMM", Locale.forLanguageTag("es-MX")));
@@ -74,10 +76,15 @@ public final class Util {
 
     public static LocalDate parsearFecha(String texto) {
         if (texto == null || texto.trim().isEmpty()) return null;
+        String t = texto.trim();
         try {
-            return LocalDate.parse(texto.trim());
-        } catch (Exception e) {
-            return null;
+            return LocalDate.parse(t);
+        } catch (Exception e1) {
+            try {
+                return LocalDate.parse(t, FMT_LARGO);
+            } catch (Exception e2) {
+                return null;
+            }
         }
     }
 
@@ -85,7 +92,7 @@ public final class Util {
         return new StringConverter<LocalDate>() {
             @Override
             public String toString(LocalDate fecha) {
-                return fecha == null ? "" : formato(fecha);
+                return fecha == null ? "" : fecha.format(FMT_LARGO);
             }
 
             @Override
@@ -96,7 +103,25 @@ public final class Util {
     }
 
     public static int hora(String texto) {
-        return texto == null ? -1 : Integer.parseInt(texto.substring(0, 2));
+        if (texto == null) return -1;
+        String t = texto.trim();
+        if (t.isEmpty()) return -1;
+        try {
+            int sep = t.indexOf(':');
+            String parteHora = (sep >= 0) ? t.substring(0, sep) : t;
+            return Integer.parseInt(parteHora.trim());
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    public static String textoSeguro(String texto) {
+        return texto == null ? "" : texto.trim();
+    }
+
+    public static int parseIntSeguro(String texto, int porDefecto) {
+        Integer v = entero(texto);
+        return v == null ? porDefecto : v;
     }
 
     public static String horaTexto(int hora) {

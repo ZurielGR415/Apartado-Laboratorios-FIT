@@ -36,19 +36,19 @@
 
             <HBox spacing="14.0">
                <children>
-                  <VBox spacing="6.0" HBox.hgrow="ALWAYS">
+                  <VBox spacing="6.0" minWidth="205.0" HBox.hgrow="ALWAYS">
                      <children>
                         <Label styleClass="etiqueta-campo" text="Fecha" />
                         <DatePicker fx:id="dpFecha" maxWidth="Infinity" />
                      </children>
                   </VBox>
-                  <VBox spacing="6.0" HBox.hgrow="ALWAYS">
+                  <VBox spacing="6.0" minWidth="115.0" prefWidth="125.0">
                      <children>
                         <Label styleClass="etiqueta-campo" text="Hora de inicio" />
                         <ComboBox fx:id="cmbInicio" maxWidth="Infinity" styleClass="combo-caja" />
                      </children>
                   </VBox>
-                  <VBox spacing="6.0" HBox.hgrow="ALWAYS">
+                  <VBox spacing="6.0" minWidth="115.0" prefWidth="125.0">
                      <children>
                         <Label styleClass="etiqueta-campo" text="Hora de fin" />
                         <ComboBox fx:id="cmbFin" maxWidth="Infinity" styleClass="combo-caja" />

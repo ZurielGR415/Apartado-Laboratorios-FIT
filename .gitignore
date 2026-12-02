@@ -1,0 +1,11 @@
+# Compilados de Eclipse / Java
+bin/
+*.class
+
+# Archivos temporales de Microsoft Access
+*.laccdb
+
+# Logs y temporales del sistema
+*.log
+.DS_Store
+Thumbs.db

@@ -13,50 +13,60 @@
 <?import javafx.scene.layout.Region?>
 <?import javafx.scene.layout.VBox?>
 
-<VBox spacing="18.0" styleClass="fondo-modulo" xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1" fx:controller="application.controller.CPrincipal$Reportes">
-   <padding><Insets bottom="28.0" left="32.0" right="32.0" top="26.0" /></padding>
+<VBox spacing="14.0" styleClass="fondo-modulo" xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1" fx:controller="application.controller.CPrincipal$Reportes">
+   <padding><Insets bottom="22.0" left="24.0" right="24.0" top="20.0" /></padding>
    <children>
       <HBox alignment="CENTER_LEFT" spacing="12.0">
          <children>
-            <VBox spacing="4.0">
+            <VBox spacing="3.0">
                <children>
-                  <Label styleClass="titulo-pagina" text="Estadística de uso" />
+                  <Label styleClass="titulo-pagina" text="Estadística y registros semanales" />
                   <Label fx:id="lblSubtitulo" styleClass="subtitulo" text="" />
                </children>
             </VBox>
             <Region HBox.hgrow="ALWAYS" />
-            <Label styleClass="etiqueta-campo" text="Desde" />
-            <DatePicker fx:id="dpDesde" prefWidth="140.0" />
-            <Label styleClass="etiqueta-campo" text="Hasta" />
-            <DatePicker fx:id="dpHasta" prefWidth="140.0" />
-            <Button onAction="#generar" styleClass="btn-primario" text="Generar" />
-            <Button onAction="#exportar" styleClass="btn-acento" text="Exportar TXT" />
+            <Button minWidth="-Infinity" onAction="#exportarPdf" styleClass="btn-acento" text="Exportar PDF" />
+            <Button minWidth="-Infinity" onAction="#exportar" styleClass="btn-secundario" text="Exportar TXT" />
+         </children>
+      </HBox>
+
+      <HBox alignment="CENTER_LEFT" spacing="10.0" styleClass="tarjeta">
+         <padding><Insets bottom="12.0" left="16.0" right="16.0" top="12.0" /></padding>
+         <children>
+            <Button minWidth="-Infinity" onAction="#semanaAnterior" styleClass="btn-secundario" text="◀ Sem. anterior" />
+            <Button minWidth="-Infinity" onAction="#semanaActual" styleClass="btn-secundario" text="Semana actual" />
+            <Region HBox.hgrow="ALWAYS" />
+            <Label minWidth="-Infinity" styleClass="etiqueta-campo" text="Desde" />
+            <DatePicker fx:id="dpDesde" minWidth="198.0" prefWidth="204.0" />
+            <Label minWidth="-Infinity" styleClass="etiqueta-campo" text="Hasta" />
+            <DatePicker fx:id="dpHasta" minWidth="198.0" prefWidth="204.0" />
+            <Button minWidth="-Infinity" onAction="#generar" styleClass="btn-primario" text="Generar" />
          </children>
       </HBox>
 
       <Label fx:id="lblMensaje" managed="false" maxWidth="Infinity" visible="false" wrapText="true" />
 
-      <HBox spacing="18.0" VBox.vgrow="ALWAYS">
+      <HBox spacing="16.0" VBox.vgrow="ALWAYS">
          <children>
-            <VBox spacing="12.0" styleClass="tarjeta" HBox.hgrow="ALWAYS" prefWidth="520.0">
-               <padding><Insets bottom="18.0" left="22.0" right="22.0" top="18.0" /></padding>
+            <VBox spacing="12.0" styleClass="tarjeta" HBox.hgrow="ALWAYS" prefWidth="580.0">
+               <padding><Insets bottom="16.0" left="18.0" right="18.0" top="16.0" /></padding>
                <children>
                   <Label styleClass="titulo-tarjeta" text="Uso por laboratorio" />
                   <TableView fx:id="tabla" styleClass="tabla" VBox.vgrow="ALWAYS">
                      <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
                      <columns>
-                        <TableColumn fx:id="colLab" minWidth="170.0" text="Laboratorio" />
-                        <TableColumn fx:id="colApartados" text="Apartados" />
-                        <TableColumn fx:id="colHoras" text="Horas" />
-                        <TableColumn fx:id="colAlumnos" text="Alumnos" />
-                        <TableColumn fx:id="colNoAsistio" text="No asistió" />
-                        <TableColumn fx:id="colCancelados" text="Cancelados" />
+                        <TableColumn fx:id="colLab" minWidth="165.0" text="Laboratorio" />
+                        <TableColumn fx:id="colApartados" minWidth="68.0" prefWidth="72.0" text="Apartados" />
+                        <TableColumn fx:id="colHoras" minWidth="52.0" prefWidth="56.0" text="Horas" />
+                        <TableColumn fx:id="colAlumnos" minWidth="62.0" prefWidth="66.0" text="Alumnos" />
+                        <TableColumn fx:id="colNoAsistio" minWidth="72.0" prefWidth="76.0" text="No asistió" />
+                        <TableColumn fx:id="colCancelados" minWidth="76.0" prefWidth="80.0" text="Cancelados" />
                      </columns>
                   </TableView>
                </children>
             </VBox>
-            <VBox spacing="12.0" styleClass="tarjeta" HBox.hgrow="ALWAYS" prefWidth="520.0">
-               <padding><Insets bottom="18.0" left="22.0" right="22.0" top="18.0" /></padding>
+            <VBox spacing="12.0" styleClass="tarjeta" HBox.hgrow="ALWAYS" prefWidth="390.0">
+               <padding><Insets bottom="16.0" left="18.0" right="18.0" top="16.0" /></padding>
                <children>
                   <Label styleClass="titulo-tarjeta" text="Horas apartadas" />
                   <BarChart fx:id="grafica" VBox.vgrow="ALWAYS">
